@@ -49,6 +49,9 @@ export function utcStamp(d: Date = new Date()): string {
   );
 }
 
+/** `<14-digit UTC stamp>=<clientId>.client` */
+const CLIENT_FILE = /^\d{14}=(.+)\.client$/;
+
 /**
  * A live OmniFocus sync store on a WebDAV server. Handles listing, decryption,
  * state reconstruction, and writing new transactions.
@@ -161,6 +164,33 @@ export class OmniFocusStore {
     if (this.docKey) payload = encryptFile(this.docKey, name, Buffer.from(plistXml, "utf8"));
     await this.dav.put(this.childUrl(name), payload, "application/octet-stream");
     return name;
+  }
+
+  /**
+   * Delete this client's older `.client` files, keeping `keep` (the one just
+   * written). Every commit writes a fresh registration, and without this the old
+   * ones piled up until OmniFocus dropped the client as inactive; the OmniFocus
+   * apps clean up their own the same way. Only `<stamp>=<clientId>.client` files
+   * older than `keep` are touched, and nothing is deleted unless `keep` is on the
+   * server. A failed delete is skipped and retried on the next commit. Returns
+   * the names deleted.
+   */
+  async pruneClientFiles(clientId: string, keep: string): Promise<string[]> {
+    const { clientFiles } = await this.list();
+    if (!clientFiles.includes(keep)) return [];
+    const stale = clientFiles.filter(
+      (name) => name < keep && CLIENT_FILE.exec(name)?.[1] === clientId,
+    );
+    const deleted: string[] = [];
+    for (const name of stale) {
+      try {
+        await this.dav.delete(this.childUrl(name));
+        deleted.push(name);
+      } catch {
+        // Left for the next commit to retry.
+      }
+    }
+    return deleted;
   }
 
   async ensureExists(): Promise<void> {

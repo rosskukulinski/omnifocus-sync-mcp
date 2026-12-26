@@ -158,7 +158,10 @@ export class OmniFocusService {
       lastSyncDate: new Date(),
       tailIdentifiers: [tail],
     });
-    await this.store.writeClientFile(this.clientState.clientId, plistXml);
+    const clientFile = await this.store.writeClientFile(this.clientState.clientId, plistXml);
+    // Keep one registration per client: drop the ones earlier commits left.
+    // The transaction is already written, so a failure here is not an error.
+    await this.store.pruneClientFiles(this.clientState.clientId, clientFile).catch(() => []);
     // Local cache is now stale.
     this.cache = null;
   }

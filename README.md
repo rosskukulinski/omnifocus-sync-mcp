@@ -35,7 +35,9 @@ This server:
 4. **Replays** the transaction chain into an in-memory object model.
 5. **Writes** by building a new `contents.xml`, zipping, encrypting, `PUT`-ting it as a
    new transaction descending from the current head tail, and refreshing its `.client`
-   registration so other clients treat it as a real participant.
+   registration so other clients treat it as a real participant. Once the new
+   registration is on the server, it deletes its own older ones, as the OmniFocus apps
+   do. It never touches another client's files.
 
 The crypto and format were reimplemented from Omni's **own open-source frameworks**
 ([OmniGroup/OmniGroup](https://github.com/omnigroup/OmniGroup), notably

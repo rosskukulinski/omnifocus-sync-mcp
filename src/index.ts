@@ -28,7 +28,7 @@ async function main(): Promise<void> {
   const config = loadConfig();
   const service = new OmniFocusService(config);
 
-  const server = new McpServer({ name: "omnifocus-sync-mcp", version: "0.2.0" });
+  const server = new McpServer({ name: "omnifocus-sync-mcp", version: "0.2.1" });
 
   server.registerTool(
     "of_sync",
