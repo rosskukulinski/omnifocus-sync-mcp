@@ -28,7 +28,7 @@ async function main(): Promise<void> {
   const config = loadConfig();
   const service = new OmniFocusService(config);
 
-  const server = new McpServer({ name: "omnifocus-sync-mcp", version: "0.1.0" });
+  const server = new McpServer({ name: "omnifocus-sync-mcp", version: "0.2.0" });
 
   server.registerTool(
     "of_sync",
@@ -148,7 +148,11 @@ async function main(): Promise<void> {
         name: z.string(),
         note: z.string().optional(),
         project: z.string().optional().describe("Project name or id; omit for inbox"),
-        tag: z.string().optional().describe("Primary tag name or id"),
+        tag: z.string().optional().describe("Primary tag name or id (same as the first entry of tags)"),
+        tags: z
+          .array(z.string())
+          .optional()
+          .describe('Tags by name, "Parent : Child" path, or id; the first is the primary tag'),
         due: z.string().optional().describe("Due date (ISO 8601)"),
         defer: z.string().optional().describe("Defer/start date (ISO 8601)"),
         flagged: z.boolean().optional(),
@@ -157,17 +161,18 @@ async function main(): Promise<void> {
     },
     async (args) => {
       try {
-        const { id } = await service.addTask({
+        const { id, tags } = await service.addTask({
           name: args.name,
           note: args.note,
           projectNameOrId: args.project,
           tagNameOrId: args.tag,
+          tagNamesOrIds: args.tags,
           due: parseDate(args.due),
           defer: parseDate(args.defer),
           flagged: args.flagged,
           estimatedMinutes: args.estimatedMinutes,
         });
-        return jsonResult({ ok: true, id });
+        return jsonResult({ ok: true, id, tags: tags.length ? tags : undefined });
       } catch (e) {
         return errorResult(e);
       }
@@ -196,7 +201,9 @@ async function main(): Promise<void> {
     {
       title: "Edit an OmniFocus task",
       description:
-        "Edit fields of a task. Use clearDue/clearDefer to remove a date. Only provided fields change.",
+        "Edit fields and tags of a task. Only provided fields change. Use clearDue/clearDefer to " +
+        "remove a date. addTags appends tags after the existing ones; removeTags removes them, and " +
+        "removing the primary (first) tag promotes the next. Returns the task's tags afterwards.",
       inputSchema: {
         id: z.string(),
         name: z.string().optional(),
@@ -207,19 +214,31 @@ async function main(): Promise<void> {
         clearDue: z.boolean().optional(),
         clearDefer: z.boolean().optional(),
         estimatedMinutes: z.number().optional(),
+        addTags: z
+          .array(z.string())
+          .optional()
+          .describe('Tags to add, by name, "Parent : Child" path, or id'),
+        removeTags: z
+          .array(z.string())
+          .optional()
+          .describe('Tags to remove, by name, "Parent : Child" path, or id'),
       },
     },
     async (args) => {
       try {
-        await service.editTask(args.id, {
-          name: args.name,
-          note: args.note,
-          flagged: args.flagged,
-          due: args.clearDue ? null : parseDate(args.due),
-          defer: args.clearDefer ? null : parseDate(args.defer),
-          estimatedMinutes: args.estimatedMinutes,
-        });
-        return jsonResult({ ok: true, id: args.id });
+        const result = await service.editTask(
+          args.id,
+          {
+            name: args.name,
+            note: args.note,
+            flagged: args.flagged,
+            due: args.clearDue ? null : parseDate(args.due),
+            defer: args.clearDefer ? null : parseDate(args.defer),
+            estimatedMinutes: args.estimatedMinutes,
+          },
+          { add: args.addTags, remove: args.removeTags },
+        );
+        return jsonResult({ ok: true, id: args.id, ...result });
       } catch (e) {
         return errorResult(e);
       }

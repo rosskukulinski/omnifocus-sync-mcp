@@ -1,5 +1,6 @@
 import { XMLParser } from "fast-xml-parser";
-import { newTask, OFFolder, OFTag, OFTask, TaskView } from "./model.js";
+import { newTask, OFFolder, OFTag, OFTagLink, OFTask, TaskView } from "./model.js";
+import { compareRankKeys } from "./tags.js";
 
 const TOP_LEVEL_OBJECTS = [
   "task",
@@ -67,8 +68,8 @@ export class Database {
   readonly folders = new Map<string, OFFolder>();
   readonly tags = new Map<string, OFTag>();
   readonly settings = new Map<string, string>();
-  /** join id -> {taskId, tagId} */
-  private readonly tagJoins = new Map<string, { taskId: string; tagId: string }>();
+  /** link id -> task<->tag link */
+  private readonly tagLinks = new Map<string, OFTagLink>();
 
   applyTransaction(contentsXml: string): void {
     const doc = parser.parse(contentsXml);
@@ -180,12 +181,18 @@ export class Database {
     const op = this.opFor(el);
     if (op === "reference") return;
     if (op === "delete") {
-      this.tagJoins.delete(id);
+      this.tagLinks.delete(id);
       return;
     }
-    const taskId = attr(el.task, "idref");
-    const tagId = attr(el.context, "idref");
-    if (taskId && tagId) this.tagJoins.set(id, { taskId, tagId });
+    // op="update" may carry only the changed children; merge onto what we have.
+    const prev = this.tagLinks.get(id);
+    const taskId = has(el, "task") ? attr(el.task, "idref") : (prev?.taskId ?? null);
+    const tagId = has(el, "context") ? attr(el.context, "idref") : (prev?.tagId ?? null);
+    if (!taskId || !tagId) return;
+    const rankInTask = has(el, "rank-in-task")
+      ? orNull(text(el["rank-in-task"]))
+      : (prev?.rankInTask ?? null);
+    this.tagLinks.set(id, { id, taskId, tagId, rankInTask });
   }
 
   private applySetting(el: Record<string, unknown>): void {
@@ -198,14 +205,37 @@ export class Database {
     if (has(el, "value")) this.settings.set(id, text(el.value) ?? "");
   }
 
-  /** Resolve tag membership onto tasks (from joins + primary context). */
+  /** The task's tag links in OmniFocus order (by rank-in-task; unranked last). */
+  tagLinksForTask(taskId: string): OFTagLink[] {
+    const links: OFTagLink[] = [];
+    for (const link of this.tagLinks.values()) if (link.taskId === taskId) links.push(link);
+    return links.sort((a, b) => compareRankKeys(a.rankInTask, b.rankInTask));
+  }
+
+  /**
+   * Resolve tag membership onto a task, in order. OmniFocus keeps the primary tag
+   * (`<context idref>`) as the first link; a primary with no link (older writers)
+   * still counts, ahead of the rest.
+   */
   private tagIdsForTask(taskId: string, primaryTagId: string | null): string[] {
-    const ids = new Set<string>();
-    if (primaryTagId) ids.add(primaryTagId);
-    for (const { taskId: tid, tagId } of this.tagJoins.values()) {
-      if (tid === taskId) ids.add(tagId);
+    const ids = this.tagLinksForTask(taskId).map((l) => l.tagId);
+    if (primaryTagId && !ids.includes(primaryTagId)) ids.unshift(primaryTagId);
+    return [...new Set(ids)];
+  }
+
+  /** "Parent : Child" path of a tag, the way OmniFocus shows nested tags. */
+  tagPath(id: string): string | null {
+    const parts: string[] = [];
+    let cur: string | null = id;
+    const seen = new Set<string>();
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      const tag = this.tags.get(cur);
+      if (!tag) break;
+      parts.unshift(tag.name);
+      cur = tag.parentId;
     }
-    return [...ids];
+    return parts.length ? parts.join(" : ") : null;
   }
 
   folderPath(id: string | null): string | null {

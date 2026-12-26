@@ -38,6 +38,19 @@ export interface OFTag {
   rank: number | null;
 }
 
+/**
+ * A task<->tag assignment (`<task-to-tag>`). OmniFocus 3+ keeps one link per tag
+ * on a task, including the primary tag that the task's `<context idref>` names.
+ */
+export interface OFTagLink {
+  /** `<taskId>.<tagId>` for links OmniFocus (or this server) creates. */
+  id: string;
+  taskId: string;
+  tagId: string;
+  /** Sort key for the task's tags: lowercase hex compared as strings ("9c74", "446c80"). */
+  rankInTask: string | null;
+}
+
 export function newTask(id: string): OFTask {
   return {
     id,

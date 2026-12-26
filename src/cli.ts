@@ -4,7 +4,9 @@
 //   sync                 show database counts
 //   list [filter]        list tasks (remaining|available|flagged|inbox|due_soon|all)
 //   projects             list projects
-//   add "name"           add an inbox task
+//   add "name" [+Tag]... add an inbox task, optionally with tags
+//   show <id>            one task, with its tag links and rank keys
+//   tags <id> [+Tag] [-Tag]...  add (+) and remove (-) tags; quote "Parent : Child" paths
 //   complete <id>        complete a task
 import { loadConfig } from "./config.js";
 import { OmniFocusService } from "./ofocus/service.js";
@@ -50,8 +52,30 @@ async function main() {
       break;
     }
     case "add": {
-      const { id } = await service.addTask({ name: rest.join(" ") });
-      console.log(`Added task ${id}`);
+      const tags = rest.filter((w) => w.startsWith("+")).map((w) => w.slice(1));
+      const name = rest.filter((w) => !w.startsWith("+")).join(" ");
+      const { id, tags: added } = await service.addTask({ name, tagNamesOrIds: tags });
+      console.log(`Added task ${id}${added.length ? ` with tags: ${added.join(", ")}` : ""}`);
+      break;
+    }
+    case "show": {
+      const db = await service.db();
+      const t = db.tasks.get(rest[0]);
+      if (!t) throw new Error(`No task with id ${rest[0]}`);
+      const links = db.tagLinksForTask(t.id).map((l) => ({
+        link: l.id,
+        tag: db.tagPath(l.tagId) ?? l.tagId,
+        rankInTask: l.rankInTask,
+      }));
+      console.log(JSON.stringify({ ...summarizeTask(db.view(t)), primaryTagId: t.primaryTagId, links }, null, 2));
+      break;
+    }
+    case "tags": {
+      const [id, ...ops] = rest;
+      const add = ops.filter((o) => o.startsWith("+")).map((o) => o.slice(1));
+      const remove = ops.filter((o) => o.startsWith("-")).map((o) => o.slice(1));
+      if (!id || add.length + remove.length === 0) throw new Error("Usage: tags <id> [+Tag] [-Tag]...");
+      console.log(JSON.stringify(await service.editTask(id, {}, { add, remove }), null, 2));
       break;
     }
     case "complete": {
@@ -65,7 +89,7 @@ async function main() {
       break;
     }
     default:
-      console.error("Unknown command. Try: sync | list | projects | add | complete | delete");
+      console.error("Unknown command. Try: sync | list | projects | add | show | tags | complete | delete");
       process.exit(1);
   }
 }

@@ -10,7 +10,7 @@ This one speaks the cloud sync protocol instead, which is what lets it run headl
 
 > ⚠️ **Alpha / use at your own risk.** This talks to your real task database. The
 > read and write paths have been validated end-to-end against a live Omni Sync
-> Server account (add + delete transactions round-trip correctly), and the crypto
+> Server account (add, tag-edit and delete transactions round-trip correctly), and the crypto
 > and parsing have an offline test suite — but this hasn't been exercised across
 > every OmniFocus version or edge case. **Keep a backup** (in OmniFocus: File → Back
 > Up Database), and consider a throwaway account while evaluating. See [Safety](#safety).
@@ -76,7 +76,9 @@ export OMNIFOCUS_SYNC_USERNAME=... OMNIFOCUS_SYNC_PASSWORD=...
 npm run probe -- sync            # show database counts
 npm run probe -- list flagged    # list flagged tasks
 npm run probe -- projects        # list projects
-npm run probe -- add "Buy milk"  # add an inbox task
+npm run probe -- add "Buy milk" +Errand   # add an inbox task (tags optional)
+npm run probe -- show <id>       # one task, with its tag links and rank keys
+npm run probe -- tags <id> +Agent -"People : Sam"   # add/remove tags
 ```
 
 ## Use as an MCP server
@@ -106,10 +108,48 @@ Run over stdio. Example Claude Desktop / Claude Code config:
 | `of_list_tasks` | List tasks (`remaining`, `available`, `flagged`, `inbox`, `due_soon`, `all`), with project/tag/search filters |
 | `of_get_task` | Full detail for one task by id |
 | `of_list_projects` | List projects with folder path and status |
-| `of_add_task` | Create a task (inbox or in a project) |
+| `of_add_task` | Create a task (inbox or in a project), optionally with tags |
 | `of_complete_task` | Mark a task complete |
-| `of_edit_task` | Edit name/note/flag/due/defer; clear dates |
+| `of_edit_task` | Edit name/note/flag/due/defer and tags (`addTags`/`removeTags`); clear dates |
 | `of_delete_task` | Delete a task by id |
+
+### Tags
+
+Tags can be given by name (case-insensitive), by full path for nested tags
+(`"People : Sam"`), or by id. An ambiguous name is an error that lists the
+matching paths; unknown tags are an error, never created.
+
+- `of_add_task` takes `tags` (the first is the primary tag); `tag` still works and
+  counts as the first entry.
+- `of_edit_task` takes `addTags` and `removeTags`. Added tags go after the existing
+  ones. Removing the primary tag promotes the next one. Field and tag changes go in
+  one transaction, and an edit that changes nothing writes nothing. The result lists
+  the task's tags afterwards.
+
+How OmniFocus stores them, which these writes follow (checked against a real
+OmniFocus 4 database):
+
+- Each tag on a task is a `<task-to-tag id="TASK.TAG">` link holding `<added>`,
+  `<task idref>`, `<context idref>`, a `<rank-in-task>` sort key (lowercase hex,
+  compared as strings, e.g. `9c74`, `446c80`) and an empty `<rank-in-tag/>`.
+  OmniFocus drops trailing zero bytes from the keys it stores (`c000` comes back as
+  `c0`), which doesn't change their order.
+- The task's own `<context idref>` is its primary tag: the link with the lowest
+  key, or `<context/>` when it has no tags. Older versions of this server wrote only
+  `<context idref>` on new tasks. Editing the tags on such a task also creates the
+  missing link.
+
+Tag edits have been round-tripped through OmniFocus 4.9.3 for Mac on a throwaway
+inbox task:
+
+- the task was created with a tag;
+- a second tag was added;
+- the primary tag was removed, and the app promoted the next one;
+- a tag added in the app read back in the right order;
+- deleting the task also deleted its tag links.
+
+The app showed the expected tags after each step and never wrote a correcting
+transaction.
 
 ## Safety
 

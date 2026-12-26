@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import plist from "plist";
 import { createId } from "../crypto/index.js";
+import { rankBetween } from "./tags.js";
 
 const NS = "http://www.omnigroup.com/namespace/OmniFocus/v2";
 const APP_ID = "com.omnigroup.OmniFocus4";
@@ -50,8 +51,10 @@ export interface AddTaskInput {
   defer?: Date;
   /** Parent project or task id. If omitted, the task goes to the inbox. */
   parentId?: string;
-  /** Primary tag id. */
+  /** Primary tag id (same as putting it first in `tagIds`). */
   tagId?: string;
+  /** Tag ids in order; the first is the primary tag. */
+  tagIds?: string[];
   estimatedMinutes?: number;
 }
 
@@ -73,13 +76,20 @@ export function buildAddTask(input: AddTaskInput): { xml: string; id: string } {
   if (input.flagged) lines.push("  <flagged>true</flagged>");
   if (input.due) lines.push(`  <due>${floatingLocal(input.due)}</due>`);
   if (input.defer) lines.push(`  <start>${floatingLocal(input.defer)}</start>`);
-  if (input.tagId) lines.push(`  <context idref="${input.tagId}"/>`);
+  const tagIds = [...new Set([input.tagId, ...(input.tagIds ?? [])].filter((t): t is string => !!t))];
+  if (tagIds.length) lines.push(`  <context idref="${tagIds[0]}"/>`);
   if (input.estimatedMinutes != null)
     lines.push(`  <estimated-minutes>${input.estimatedMinutes}</estimated-minutes>`);
   lines.push(`  <rank>${newRank()}</rank>`);
   lines.push("  <order>sequential</order>");
   lines.push("</task>");
-  return { xml: wrap([lines.join("\n  ")]), id };
+  const links: string[] = [];
+  let rank: string | null = null;
+  for (const tagId of tagIds) {
+    rank = rankBetween(rank, null);
+    links.push(taskToTagElement(id, tagId, rank, now));
+  }
+  return { xml: wrap([lines.join("\n  "), ...links]), id };
 }
 
 export interface UpdateTaskFields {
@@ -90,12 +100,28 @@ export interface UpdateTaskFields {
   defer?: Date | null;
   completed?: Date | null;
   estimatedMinutes?: number | null;
+  /** New primary tag (`<context idref>`); null writes an empty `<context/>`. */
+  primaryTagId?: string | null;
   /** Echo the object's existing <added> so a partial update doesn't clobber it. */
   added?: string | null;
 }
 
-/** Build an op="update" transaction. Only the provided fields change. */
-export function buildUpdateTask(id: string, fields: UpdateTaskFields): string {
+export interface TagLinkChanges {
+  /** Links to create on this task. */
+  create?: { tagId: string; rankInTask: string }[];
+  /** Ids of existing links to delete. */
+  removeIds?: string[];
+}
+
+/**
+ * Build an op="update" transaction. Only the provided fields change. Tag link
+ * changes ride in the same transaction, so the edit is atomic.
+ */
+export function buildUpdateTask(
+  id: string,
+  fields: UpdateTaskFields,
+  links: TagLinkChanges = {},
+): string {
   const lines: string[] = [`<task id="${id}" op="update">`];
   if (fields.added) lines.push(`  <added>${esc(fields.added)}</added>`);
   lines.push(`  <modified>${utcIso()}</modified>`);
@@ -116,13 +142,46 @@ export function buildUpdateTask(id: string, fields: UpdateTaskFields): string {
         ? `  <estimated-minutes>${fields.estimatedMinutes}</estimated-minutes>`
         : "  <estimated-minutes/>",
     );
+  if (fields.primaryTagId !== undefined)
+    lines.push(fields.primaryTagId ? `  <context idref="${fields.primaryTagId}"/>` : "  <context/>");
   lines.push("</task>");
-  return wrap([lines.join("\n  ")]);
+  const now = utcIso();
+  return wrap([
+    lines.join("\n  "),
+    ...(links.removeIds ?? []).map(deleteTaskToTagElement),
+    ...(links.create ?? []).map((l) => taskToTagElement(id, l.tagId, l.rankInTask, now)),
+  ]);
 }
 
-/** Build an op="delete" transaction removing an object by id. */
-export function buildDeleteTask(id: string): string {
-  return wrap([`<task id="${id}" op="delete"/>`]);
+/**
+ * A `<task-to-tag>` create element, with the same children, order and id scheme
+ * (`TASK.TAG`) OmniFocus 4 writes.
+ */
+export function taskToTagElement(
+  taskId: string,
+  tagId: string,
+  rankInTask: string,
+  added: string = utcIso(),
+): string {
+  return [
+    `<task-to-tag id="${taskId}.${tagId}">`,
+    `  <added>${added}</added>`,
+    `  <task idref="${taskId}"/>`,
+    `  <context idref="${tagId}"/>`,
+    `  <rank-in-task>${rankInTask}</rank-in-task>`,
+    "  <rank-in-tag/>",
+    "</task-to-tag>",
+  ].join("\n  ");
+}
+
+/** An op="delete" element for an existing `<task-to-tag>` link. */
+export function deleteTaskToTagElement(linkId: string): string {
+  return `<task-to-tag id="${linkId}" op="delete"/>`;
+}
+
+/** Build an op="delete" transaction removing a task, plus its tag links. */
+export function buildDeleteTask(id: string, linkIds: string[] = []): string {
+  return wrap([...linkIds.map(deleteTaskToTagElement), `<task id="${id}" op="delete"/>`]);
 }
 
 export interface ClientInfo {
