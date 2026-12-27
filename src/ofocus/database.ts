@@ -1,5 +1,5 @@
 import { XMLParser } from "fast-xml-parser";
-import { newTask, OFFolder, OFTag, OFTagLink, OFTask, TaskView } from "./model.js";
+import { newTask, OFFolder, OFTag, OFTagLink, OFTask, ProjectState, TaskView } from "./model.js";
 import { compareRankKeys } from "./tags.js";
 
 const TOP_LEVEL_OBJECTS = [
@@ -58,6 +58,12 @@ function toNum(s: string | null): number | null {
 /** Empty string => cleared (null); otherwise the value. */
 function orNull(s: string | null): string | null {
   return s == null || s === "" ? null : s;
+}
+
+function projectStateOf(p: OFTask): ProjectState {
+  if (p.completed || p.projectStatus === "done") return "completed";
+  if (p.droppedDate || p.projectStatus === "dropped") return "dropped";
+  return p.projectStatus === "inactive" ? "on_hold" : "active";
 }
 
 /**
@@ -253,13 +259,13 @@ export class Database {
     return parts.join(" / ") || null;
   }
 
-  private projectNameFor(t: OFTask): string | null {
-    // Walk up to the containing project.
+  /** Walk up to the containing project; a project contains itself. */
+  private projectFor(t: OFTask): OFTask | null {
     let cur: OFTask | undefined = t;
     const seen = new Set<string>();
     while (cur && !seen.has(cur.id)) {
       seen.add(cur.id);
-      if (cur.isProject) return cur.name;
+      if (cur.isProject) return cur;
       cur = cur.parentId ? this.tasks.get(cur.parentId) : undefined;
     }
     return null;
@@ -273,11 +279,13 @@ export class Database {
       : t.droppedDate || t.projectStatus === "dropped"
         ? "dropped"
         : "active";
+    const project = this.projectFor(t);
     return {
       ...t,
       tagIds,
       tagNames,
-      projectName: t.isProject ? t.name : this.projectNameFor(t),
+      projectName: project ? project.name : null,
+      projectState: project ? projectStateOf(project) : null,
       status,
     };
   }

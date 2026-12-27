@@ -7,10 +7,13 @@ export interface QueryOptions {
   project?: string;
   tag?: string;
   search?: string;
+  /** Also return completed tasks that otherwise match the filter. */
   includeCompleted?: boolean;
   includeProjects?: boolean;
   dueWithinDays?: number;
   limit?: number;
+  /** Current time for the available and due_soon filters (default: the clock). */
+  now?: Date;
 }
 
 function parseWhen(s: string | null): number | null {
@@ -21,41 +24,41 @@ function parseWhen(s: string | null): number | null {
 
 export function queryTasks(tasks: TaskView[], opts: QueryOptions): TaskView[] {
   const filter = opts.filter ?? "remaining";
-  const now = Date.now();
+  const now = (opts.now ?? new Date()).getTime();
   const dueWindow = (opts.dueWithinDays ?? 7) * 86400_000;
 
-  let result = tasks.filter((t) => {
-    if (!opts.includeProjects && t.isProject) return false;
-    return true;
-  });
+  // Dropped tasks never match; completed ones only when asked for.
+  const statusOk = (t: TaskView) =>
+    t.status === "active" || (t.status === "completed" && opts.includeCompleted === true);
+  // Tasks in a dropped or completed project are finished with, whatever their own status.
+  const remains = (t: TaskView) =>
+    statusOk(t) && t.projectState !== "dropped" && t.projectState !== "completed";
 
-  if (!opts.includeCompleted && filter !== "all") {
-    result = result.filter((t) => t.status !== "completed");
-  }
+  let result = tasks.filter((t) => opts.includeProjects || !t.isProject);
 
   switch (filter) {
     case "inbox":
-      result = result.filter((t) => t.inInbox);
+      result = result.filter((t) => t.inInbox && statusOk(t));
       break;
     case "flagged":
-      result = result.filter((t) => t.flagged && t.status === "active");
+      result = result.filter((t) => t.flagged && remains(t));
       break;
     case "available":
       result = result.filter((t) => {
-        if (t.status !== "active") return false;
+        if (!remains(t) || t.projectState === "on_hold") return false;
         const defer = parseWhen(t.defer);
         return defer == null || defer <= now;
       });
       break;
     case "due_soon":
       result = result.filter((t) => {
-        if (t.status !== "active") return false;
+        if (!remains(t)) return false;
         const due = parseWhen(t.due);
         return due != null && due - now <= dueWindow;
       });
       break;
     case "remaining":
-      result = result.filter((t) => t.status === "active");
+      result = result.filter(remains);
       break;
     case "all":
       break;

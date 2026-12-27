@@ -107,13 +107,38 @@ Run over stdio. Example Claude Desktop / Claude Code config:
 | Tool | Description |
 | --- | --- |
 | `of_sync` | Reload the database from the server; returns counts |
-| `of_list_tasks` | List tasks (`remaining`, `available`, `flagged`, `inbox`, `due_soon`, `all`), with project/tag/search filters |
+| `of_list_tasks` | List tasks (`remaining`, `available`, `flagged`, `inbox`, `due_soon`, `all`), with project/tag/search options; see [Task filters](#task-filters) |
 | `of_get_task` | Full detail for one task by id |
 | `of_list_projects` | List projects with folder path and status |
 | `of_add_task` | Create a task (inbox or in a project), optionally with tags |
 | `of_complete_task` | Mark a task complete |
 | `of_edit_task` | Edit name/note/flag/due/defer and tags (`addTags`/`removeTags`); clear dates |
 | `of_delete_task` | Delete a task by id |
+
+### Task filters
+
+`of_list_tasks` takes one `filter`:
+
+| Filter | Returns |
+| --- | --- |
+| `remaining` (default) | Tasks that aren't completed or dropped, and aren't in a completed or dropped project. Tasks in on-hold projects are included |
+| `available` | `remaining`, minus tasks deferred to the future and tasks in on-hold projects |
+| `flagged` | `remaining` tasks that are flagged |
+| `due_soon` | `remaining` tasks that are overdue or due within `dueWithinDays` (default 7) |
+| `inbox` | Inbox tasks that aren't completed or dropped |
+| `all` | Every task, including completed and dropped ones |
+
+- `includeCompleted: true` adds completed tasks that otherwise match the filter. Tasks
+  in a completed or dropped project still don't match; use `all` to see those.
+- `project` and `tag` match a whole name and `search` matches part of the name or note,
+  all case-insensitive. They narrow whichever filter is used.
+- Results are sorted flagged first, then by due date, then by name, and cut to `limit`
+  (default 50).
+
+Not handled: OmniFocus also treats a task as unavailable when an earlier task in a
+sequential project blocks it, or when it has an on-hold tag. `available` ignores both, so
+it can list tasks that OmniFocus doesn't. Only the task and its project are checked, not
+the status of a parent action group or folder.
 
 ### Tags
 

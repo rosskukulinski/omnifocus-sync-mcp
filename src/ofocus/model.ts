@@ -78,8 +78,13 @@ export function newTask(id: string): OFTask {
   };
 }
 
+/** A project's own state, from its `<status>` plus its completed and dropped dates. */
+export type ProjectState = "active" | "on_hold" | "completed" | "dropped";
+
 export interface TaskView extends OFTask {
   projectName: string | null;
+  /** State of the containing project (a project contains itself); null outside any project. */
+  projectState: ProjectState | null;
   tagNames: string[];
   status: "completed" | "dropped" | "active";
 }
