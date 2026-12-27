@@ -7,8 +7,17 @@ const NS = "http://www.omnigroup.com/namespace/OmniFocus/v2";
 const APP_ID = "com.omnigroup.OmniFocus4";
 const APP_VERSION = "185.9.1";
 
+/**
+ * Characters XML 1.0 forbids, even escaped: C0 controls other than tab, LF and
+ * CR, lone surrogates, and U+FFFE/U+FFFF. With the `u` flag a valid surrogate
+ * pair is one code point, so the surrogate range only matches lone ones.
+ */
+const XML_FORBIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu;
+
+/** Escape text for XML, dropping characters no XML file can contain. */
 function esc(s: string): string {
   return s
+    .replace(XML_FORBIDDEN, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")

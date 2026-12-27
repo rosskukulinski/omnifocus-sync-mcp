@@ -173,6 +173,10 @@ npm run coverage    # the test suite, with coverage for every file in src
 npm run dev         # run the MCP server via tsx without building
 ```
 
+`test/properties.test.ts` checks the writer and parsers against random input, 1,000 cases
+per property (200 for the crypto ones). For a longer run, raise that with `FUZZ_RUNS`:
+`FUZZ_RUNS=50000 npm test`. A failure prints the seed and a shrunk counterexample.
+
 CI (`.github/workflows/ci.yml`) runs the first three on Node 20, 22 and 24 for every
 pull request and every push to `main`. It puts the coverage table in the job summary
 of the Node 24 run. There is no coverage threshold.
