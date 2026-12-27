@@ -1,0 +1,51 @@
+name: Agent task
+description: Work an agent can pick up once Ross adds the agent-ready label. Spell out done, tests and scope.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        An author agent reads only this issue, Ross's comments on it and the repo's conventions
+        (AGENTS.md / CLAUDE.md). Write it so the agent cannot misread what "done" means.
+        Ross adds `agent-ready` when it is ready to dispatch; the issue waits until then.
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should be true when this is done, in one or two sentences. Behaviour, not implementation.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Checks a reviewer can verify. One per line.
+      placeholder: |
+        - [ ] the test suite passes and covers the new case
+        - [ ] ...
+    validations:
+      required: true
+  - type: textarea
+    id: tests
+    attributes:
+      label: Tests expected
+      description: Which tests should be added or changed, and what they must fail without.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Out of scope
+      description: What the PR must not touch, and what belongs in a follow-up instead.
+  - type: textarea
+    id: pointers
+    attributes:
+      label: Pointers
+      description: Files, functions, docs or earlier PRs the agent should start from.
+  - type: dropdown
+    id: size
+    attributes:
+      label: Size
+      options:
+        - S (under 100 changed lines)
+        - M (under 300 changed lines)
+        - L (split it into smaller issues first)
