@@ -11,26 +11,33 @@ with The Omni Group.
 
 ## Build and test
 
-There is no CI workflow in this repo yet, so these are run by hand, and the
-reviewer runs them again. Node 20 or newer, from the repository root:
+CI (`.github/workflows/ci.yml`) runs these on Node 20, 22 and 24 for every PR
+and every push to `main`. Run them by hand before opening a PR too. Node 20 or
+newer, from the repository root:
 
 ```sh
 npm ci
-npm test          # node --test over test/*.test.ts via tsx; offline, ~1 s
-npm run build     # tsc; the only type check, so a build error is a failure
+npm test            # node --test over test/*.test.ts via tsx; offline, ~1 s
+npm run typecheck   # tsc over src and test, no emit
+npm run build       # tsc over src, into dist/
 ```
 
 - `npm test` is the gate for behaviour. It runs with no network and no
   account: the crypto round-trips, `contents.xml` build/parse, tag ranking,
   the service against an in-memory database, and the `.client` cleanup
   against a `FakeDav`.
-- `npm run build` must pass clean; there is no separate lint or formatter
-  config, so match the surrounding style by hand (2 spaces, double quotes,
-  trailing commas, ESM imports ending in `.js`).
+- `npm run typecheck` and `npm run build` must pass clean. The build only
+  covers `src/`, so a type error in a test shows up in `typecheck` alone.
+  There is no separate lint or formatter config, so match the surrounding
+  style by hand (2 spaces, double quotes, trailing commas, ESM imports ending
+  in `.js`).
+- `npm run coverage` prints per-file coverage for all of `src/`, including
+  files no test imports (settings in `.c8rc.json`). CI puts the same table in
+  the Node 24 job summary. There is no threshold.
 - What gates a merge: the `main` ruleset requires one status check,
   `agent-dispatch/merge-gate`, which goes green only after the reviewer
-  agent approves. Nothing else runs automatically, which is why the PR body
-  has to say exactly which commands you ran.
+  agent approves. CI runs on the PR but isn't a required check. The PR body
+  still has to say exactly which commands you ran.
 - Live checks (`npm run probe -- sync`, `list`, `show <id>`) need real
   credentials in the environment and touch a real database. Agents don't run
   them. If your change alters what is written to the server, say in the PR
@@ -96,7 +103,8 @@ npm run build     # tsc; the only type check, so a build error is a failure
 
 ## Definition of done
 
-- `npm test` and `npm run build` pass locally, and the PR body says so.
+- `npm test`, `npm run typecheck` and `npm run build` pass locally, and the PR
+  body says so.
 - Behaviour changes come with tests in `test/`, using `fakeService()` or
   `FakeDav` rather than a live account; a format change includes a
   build-then-parse round-trip.

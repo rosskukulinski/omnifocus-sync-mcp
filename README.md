@@ -166,9 +166,16 @@ transaction.
 ## Development
 
 ```bash
-npm test          # offline test suite (crypto round-trips, parse/write, digest)
-npm run dev -- ... # run the CLI via tsx without building
+npm test            # offline test suite (crypto round-trips, parse/write, digest)
+npm run typecheck   # type-check src and test, without emitting
+npm run build       # compile src to dist
+npm run coverage    # the test suite, with coverage for every file in src
+npm run dev         # run the MCP server via tsx without building
 ```
+
+CI (`.github/workflows/ci.yml`) runs the first three on Node 20, 22 and 24 for every
+pull request and every push to `main`. It puts the coverage table in the job summary
+of the Node 24 run. There is no coverage threshold.
 
 The offline tests cover the risky parts without a network or a real account: the
 OmniFileStore encrypt/decrypt round-trip at every segment boundary, MAC tamper
