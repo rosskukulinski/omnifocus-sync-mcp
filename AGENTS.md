@@ -24,8 +24,9 @@ npm run build       # tsc over src, into dist/
 
 - `npm test` is the gate for behaviour. It runs with no network and no
   account: the crypto round-trips, `contents.xml` build/parse, tag ranking,
-  the service against an in-memory database, and the `.client` cleanup
-  against a `FakeDav`.
+  the service against an in-memory database, the `.client` cleanup against a
+  `FakeDav`, and property tests for the writer and parsers
+  (`test/properties.test.ts`; `FUZZ_RUNS=50000 npm test` runs more cases).
 - `npm run typecheck` and `npm run build` must pass clean. The build only
   covers `src/`, so a type error in a test shows up in `typecheck` alone.
   There is no separate lint or formatter config, so match the surrounding

@@ -27,8 +27,16 @@ export function parseSlots(unwrapped: Buffer): Slot[] {
   while (idx < unwrapped.length) {
     const type = unwrapped[idx];
     if (type === SlotType.None) break; // trailing padding pseudo-slot
+    if (idx + 4 > unwrapped.length) {
+      throw new Error(`Truncated key slot header at byte ${idx} of ${unwrapped.length}`);
+    }
     const length = 4 * unwrapped[idx + 1];
     const id = unwrapped.readUInt16BE(idx + 2);
+    if (idx + 4 + length > unwrapped.length) {
+      throw new Error(
+        `Truncated key slot ${id}: needs ${length} bytes, ${unwrapped.length - idx - 4} left`,
+      );
+    }
     const contents = Buffer.from(unwrapped.subarray(idx + 4, idx + 4 + length));
     slots.push({ type, id, contents });
     idx += 4 + length;

@@ -85,8 +85,14 @@ export function decryptFile(docKey: DocumentKey, filename: string, data: Buffer)
     : LEGACY_MAGIC.length;
 
   let off = magicLen;
+  if (off + 2 > data.length) throw new Error(`Truncated encrypted file header in ${filename}`);
   const infoLength = data.readUInt16BE(off);
   off += 2;
+  if (off + infoLength > data.length) {
+    throw new Error(`Truncated encrypted file header in ${filename}`);
+  }
+  // The key info starts with a 2-byte slot id.
+  if (infoLength < 2) throw new Error(`Malformed encrypted file header in ${filename}`);
   const info = data.subarray(off, off + infoLength);
   off += infoLength;
 
