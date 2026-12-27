@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
+import { strToU8, zipSync } from "fflate";
 import { Database } from "../src/ofocus/database.js";
 import { OmniFocusService } from "../src/ofocus/service.js";
 import { OmniFocusStore } from "../src/ofocus/store.js";
@@ -19,6 +20,8 @@ const mine = (stamp: string) => `${stamp}=${ME}.client`;
 class FakeDav {
   files = new Map<string, Uint8Array>();
   failDeletes = new Set<string>();
+  /** PUTs of names ending in this fail; the file isn't stored. */
+  failPuts: string | null = null;
   failList = false;
 
   constructor(names: string[] = []) {
@@ -41,7 +44,15 @@ class FakeDav {
   }
 
   async put(url: string, body: Uint8Array): Promise<void> {
-    this.files.set(this.nameOf(url), body);
+    const name = this.nameOf(url);
+    if (this.failPuts && name.endsWith(this.failPuts)) throw new Error(`PUT ${name} -> 503`);
+    this.files.set(name, body);
+  }
+
+  async get(url: string): Promise<Buffer> {
+    const body = this.files.get(this.nameOf(url));
+    if (!body) throw new Error(`GET ${this.nameOf(url)} -> 404`);
+    return Buffer.from(body);
   }
 
   async delete(url: string): Promise<void> {
@@ -121,6 +132,7 @@ function serviceOn(dav: FakeDav): { service: OmniFocusService; clientId: string 
     clientName: "test",
     clientStateFile: path.join(os.tmpdir(), `ofsm-test-${crypto.randomUUID()}.json`),
     readOnly: false,
+    httpTimeoutMs: 1000,
   };
   const service = new OmniFocusService(config);
   const s = service as unknown as Record<string, unknown>;
@@ -167,4 +179,59 @@ test("a commit still succeeds when cleaning up old registrations fails", async (
 
   assert.ok(id);
   assert.equal([...dav.files.keys()].filter((n) => n.endsWith(`=${clientId}.client`)).length, 2);
+});
+
+// ---- half-failed commits ----
+
+const EMPTY_TXN = zipSync({
+  "contents.xml": strToU8('<omnifocus xmlns="http://www.omnigroup.com/namespace/OmniFocus/v2"/>'),
+});
+
+/** `[parent, tail]` of every delta transaction on the server, in upload order. */
+const deltas = (dav: FakeDav) =>
+  [...dav.files.keys()]
+    .filter((n) => n.endsWith(".zip") && n !== TXN)
+    .map((n) => n.slice(n.indexOf("=") + 1, -".zip".length).split("+"));
+
+test("a failed registration upload is a warning, and the next write descends from the new transaction", async (t) => {
+  const dav = new FakeDav();
+  dav.files.set(TXN, EMPTY_TXN);
+  const { service, clientId } = serviceOn(dav);
+  const warn = t.mock.method(console, "error", () => {});
+  const stdout = t.mock.method(console, "log", () => {});
+  dav.failPuts = ".client";
+
+  const first = await service.addTask({ name: "Buy milk" });
+
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(String(warn.mock.calls[0].arguments[0]), /change was saved.*registration failed.*503/);
+  assert.equal(stdout.mock.callCount(), 0);
+
+  dav.failPuts = null;
+  const second = await service.addTask({ name: "Buy bread" });
+
+  const [a, b] = deltas(dav);
+  assert.equal(deltas(dav).length, 2);
+  assert.equal(a[0], "bbbbbbbbbbb");
+  assert.equal(b[0], a[1], "the second transaction's parent is the first one's tail");
+  assert.deepEqual(sorted((await service.db()).tasks.keys()), sorted([first.id, second.id]));
+  assert.equal([...dav.files.keys()].filter((n) => n.endsWith(`=${clientId}.client`)).length, 1);
+});
+
+test("a failed transaction upload is an error, and the next operation reloads the database", async () => {
+  const dav = new FakeDav();
+  dav.files.set(TXN, EMPTY_TXN);
+  const { service } = serviceOn(dav);
+  const before = await service.db();
+  dav.failPuts = ".zip";
+
+  await assert.rejects(service.addTask({ name: "Buy milk" }), /503/);
+
+  assert.deepEqual([...dav.files.keys()], [TXN], "nothing was registered for a failed write");
+  // Meanwhile another client synced; the next write must see and follow it.
+  dav.files.set("20260101000000=bbbbbbbbbbb+ccccccccccc.zip", EMPTY_TXN);
+  dav.failPuts = null;
+  assert.notEqual(await service.db(), before);
+  await service.addTask({ name: "Buy milk" });
+  assert.equal(deltas(dav).at(-1)![0], "ccccccccccc");
 });

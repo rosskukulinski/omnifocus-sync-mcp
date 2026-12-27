@@ -95,9 +95,13 @@ npm run build       # tsc over src, into dist/
   exact alphabet and a leading letter; don't substitute UUIDs for object or
   tail ids.
 - **`commit()` does three things in order**: write the transaction, write a
-  fresh `.client` registration, then prune this client's older registrations
-  (failure there is swallowed on purpose). It also drops the cache, so a read
-  after a write re-syncs. Keep that order and that leniency.
+  fresh `.client` registration, then prune this client's older registrations.
+  Only the first can fail the write: a failed registration is logged to stderr
+  and a failed prune is swallowed, on purpose. It also drops the cache, even
+  when the upload fails, so the next operation re-syncs. Keep that order and
+  that leniency.
+- **Never retry a timed-out write.** The server may already have the file. The
+  error says the outcome is unknown.
 - **Version strings live in two places**: `package.json` and the `McpServer`
   constructor in `src/index.ts`. Bump both or neither.
 

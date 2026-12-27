@@ -14,8 +14,30 @@ export interface WebDavOptions {
   baseUrl: string;
   username: string;
   password: string;
+  /** Deadline for each request in milliseconds, from sending it to the end of the body. */
+  timeoutMs: number;
   userAgent?: string;
   maxRedirects?: number;
+}
+
+/** No complete response in time. For a write, the server may still have applied it. */
+export class WebDavTimeoutError extends Error {
+  constructor(method: string, path: string, timeoutMs: number) {
+    super(`${method} ${path} timed out after ${timeoutMs} ms`);
+    this.name = "WebDavTimeoutError";
+  }
+}
+
+interface DavRequestInit {
+  headers?: Record<string, string>;
+  body?: Uint8Array | string;
+}
+
+interface DavResponse {
+  status: number;
+  headers: Headers;
+  body: Buffer;
+  url: string;
 }
 
 /**
@@ -26,6 +48,7 @@ export interface WebDavOptions {
 export class WebDavClient {
   private readonly username: string;
   private readonly password: string;
+  private readonly timeoutMs: number;
   private readonly userAgent: string;
   private readonly maxRedirects: number;
   private readonly challenges = new Map<string, ReturnType<typeof parseDigestChallenge>>();
@@ -39,6 +62,7 @@ export class WebDavClient {
   constructor(opts: WebDavOptions) {
     this.username = opts.username;
     this.password = opts.password;
+    this.timeoutMs = opts.timeoutMs;
     this.userAgent = opts.userAgent ?? "omnifocus-sync-mcp/0.1 (WebDAV)";
     this.maxRedirects = opts.maxRedirects ?? 5;
   }
@@ -62,12 +86,34 @@ export class WebDavClient {
     });
   }
 
-  /** Perform a request, handling digest auth and redirects. Returns the final response + body. */
-  async request(
+  /**
+   * Perform a request, handling digest auth and redirects. Returns the final response + body.
+   * One deadline covers all of it. A timed-out request is never retried: after a write, the
+   * server may already have acted on it.
+   */
+  async request(method: string, rawUrl: string, init: DavRequestInit = {}): Promise<DavResponse> {
+    const abort = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        const err = new WebDavTimeoutError(method, new URL(rawUrl).pathname, this.timeoutMs);
+        reject(err);
+        abort.abort(err);
+      }, this.timeoutMs);
+    });
+    try {
+      return await Promise.race([this.send(method, rawUrl, init, abort.signal), deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async send(
     method: string,
     rawUrl: string,
-    init: { headers?: Record<string, string>; body?: Uint8Array | string } = {},
-  ): Promise<{ status: number; headers: Headers; body: Buffer; url: string }> {
+    init: DavRequestInit,
+    signal: AbortSignal,
+  ): Promise<DavResponse> {
     let url = new URL(rawUrl);
     let redirects = 0;
     let triedAuth = false;
@@ -85,6 +131,7 @@ export class WebDavClient {
         headers,
         body: init.body as BodyInit | undefined,
         redirect: "manual",
+        signal,
       });
       const body = Buffer.from(await res.arrayBuffer());
 

@@ -68,6 +68,7 @@ Set credentials via environment variables (see [`.env.example`](./.env.example))
 | `OMNIFOCUS_CLIENT_NAME` | no | Display name for this client's `.client` file |
 | `OMNIFOCUS_CLIENT_STATE_FILE` | no | Where the stable client id is stored |
 | `OMNIFOCUS_READ_ONLY` | no | `1`/`true` to refuse all writes |
+| `OMNIFOCUS_HTTP_TIMEOUT_MS` | no | Time limit for each request to the sync server, download included. Defaults to `30000` (30 s); raise it if a large database times out on a slow link |
 
 ## Try it without an MCP client
 
@@ -160,6 +161,9 @@ transaction.
 - Writes are append-only transactions; a bad write forks history rather than
   destroying data, and OmniFocus merges forks on its next sync — but that is a
   safety net, not a guarantee.
+- If a write times out, the error says the outcome is unknown: the server may have
+  saved the change. Check before retrying, or you may create a duplicate. This MCP
+  server never retries a timed-out request itself.
 - Secrets come from the environment only; nothing is written to this repo. The client
   identity file (`client.json`) contains no secrets.
 
