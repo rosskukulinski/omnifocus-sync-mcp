@@ -200,7 +200,7 @@ test("keys as the app stores them: trimmed `c0` sorts before its `c0003f`, and w
     <task-to-tag id="t1.tagWrite000"><task idref="t1"/><context idref="tagWrite000"/><rank-in-task>c0003f</rank-in-task><rank-in-tag/></task-to-tag>
     <task-to-tag id="t1.tagThink000"><task idref="t1"/><context idref="tagThink000"/><rank-in-task>c0</rank-in-task><rank-in-tag/></task-to-tag>
   </omnifocus>`);
-  assert.deepEqual(db.tagIdsForTask("t1"), ["tagThink000", "tagWrite000"]);
+  assert.deepEqual(db.view(db.tasks.get("t1")!).tagIds, ["tagThink000", "tagWrite000"]);
   const plan = planTagEdit(
     db.tagLinksForTask("t1").map((l) => ({ id: l.id, tagId: l.tagId, rankInTask: l.rankInTask })),
     "tagThink000",
