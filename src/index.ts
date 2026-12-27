@@ -60,7 +60,12 @@ async function main(): Promise<void> {
     {
       title: "List OmniFocus tasks",
       description:
-        "List tasks with optional filtering. filter: remaining (default), available, flagged, inbox, due_soon, all.",
+        "List tasks with optional filtering. filter: remaining (default) = not completed or dropped, " +
+        "and not in a completed or dropped project; available = remaining, minus tasks deferred to " +
+        "the future or in on-hold projects; flagged = remaining and flagged; due_soon = remaining and " +
+        "overdue or due within dueWithinDays; inbox = inbox tasks not completed or dropped; all = " +
+        "everything, including completed and dropped. Sequential projects and on-hold tags are not " +
+        "taken into account.",
       inputSchema: {
         filter: z
           .enum(["remaining", "available", "flagged", "inbox", "due_soon", "all"])
@@ -68,7 +73,10 @@ async function main(): Promise<void> {
         project: z.string().optional().describe("Filter to a project by name"),
         tag: z.string().optional().describe("Filter to a tag by name"),
         search: z.string().optional().describe("Substring match on name/note"),
-        includeCompleted: z.boolean().optional(),
+        includeCompleted: z
+          .boolean()
+          .optional()
+          .describe("Also return completed tasks that otherwise match the filter"),
         dueWithinDays: z.number().optional().describe("Window for the due_soon filter (default 7)"),
         limit: z.number().optional().describe("Max results (default 50)"),
       },
