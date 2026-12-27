@@ -254,6 +254,7 @@ function fakeService(db: Database): { service: OmniFocusService; writes: string[
     clientName: "test",
     clientStateFile: path.join(os.tmpdir(), `ofsm-test-${crypto.randomUUID()}.json`),
     readOnly: false,
+    httpTimeoutMs: 1000,
   };
   const service = new OmniFocusService(config);
   const writes: string[] = [];

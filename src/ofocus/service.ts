@@ -1,5 +1,5 @@
 import { Config } from "../config.js";
-import { WebDavClient } from "../webdav/client.js";
+import { WebDavClient, WebDavTimeoutError } from "../webdav/client.js";
 import { Database } from "./database.js";
 import { ClientState, loadOrCreateClientState } from "./clientState.js";
 import { OmniFocusStore, StoreListing } from "./store.js";
@@ -51,6 +51,7 @@ export class OmniFocusService {
       baseUrl: config.ofocusUrl,
       username: config.username,
       password: config.password,
+      timeoutMs: config.httpTimeoutMs,
     });
     this.store = new OmniFocusStore(dav, config.ofocusUrl);
     this.clientState = loadOrCreateClientState(config.clientStateFile, config.clientName);
@@ -144,26 +145,61 @@ export class OmniFocusService {
     if (this.config.readOnly) throw new Error("Server is in read-only mode (OMNIFOCUS_READ_ONLY)");
   }
 
-  /** Commit a contents.xml transaction and refresh our client registration. */
+  /**
+   * Commit a contents.xml transaction and refresh our client registration. Only
+   * a failed transaction upload is an error: once that file is on the server the
+   * change is made, and reporting a failure would invite a duplicate.
+   */
   private async commit(contentsXml: string): Promise<void> {
     const loaded = await this.loaded();
     const parents = loaded.headTail ? [loaded.headTail] : [];
-    const { tail } = await this.store.writeTransaction(contentsXml, parents);
-    // Register/refresh our client file so we're a recognized sync participant.
-    const plistXml = buildClientPlist({
-      clientId: this.clientState.clientId,
-      hostId: this.clientState.hostId,
-      name: this.clientState.name,
-      registrationDate: new Date(this.clientState.registrationDate),
-      lastSyncDate: new Date(),
-      tailIdentifiers: [tail],
-    });
-    const clientFile = await this.store.writeClientFile(this.clientState.clientId, plistXml);
-    // Keep one registration per client: drop the ones earlier commits left.
-    // The transaction is already written, so a failure here is not an error.
-    await this.store.pruneClientFiles(this.clientState.clientId, clientFile).catch(() => []);
-    // Local cache is now stale.
-    this.cache = null;
+    try {
+      const { tail } = await this.uploadTransaction(contentsXml, parents);
+      await this.register(tail);
+    } finally {
+      // Stale even if the upload failed: the server may have kept the file, and
+      // a write from the old head would fork history.
+      this.cache = null;
+    }
+  }
+
+  private async uploadTransaction(contentsXml: string, parents: string[]): Promise<{ tail: string }> {
+    try {
+      return await this.store.writeTransaction(contentsXml, parents);
+    } catch (err) {
+      if (!(err instanceof WebDavTimeoutError)) throw err;
+      throw new Error(
+        `${err.message}. The outcome is unknown: the server may have saved the change. ` +
+          "Sync and check whether it is there before retrying.",
+        { cause: err },
+      );
+    }
+  }
+
+  /**
+   * Register/refresh our client file so we're a recognized sync participant. A
+   * failure is only logged; the next commit writes a new registration anyway.
+   */
+  private async register(tail: string): Promise<void> {
+    const { clientId, hostId, name, registrationDate } = this.clientState;
+    try {
+      const plistXml = buildClientPlist({
+        clientId,
+        hostId,
+        name,
+        registrationDate: new Date(registrationDate),
+        lastSyncDate: new Date(),
+        tailIdentifiers: [tail],
+      });
+      const clientFile = await this.store.writeClientFile(clientId, plistXml);
+      // Keep one registration per client: drop the ones earlier commits left.
+      await this.store.pruneClientFiles(clientId, clientFile).catch(() => []);
+    } catch (err) {
+      // stderr: stdout is the JSON-RPC channel.
+      console.error(
+        `Warning: the change was saved, but updating this client's registration failed: ${(err as Error).message}`,
+      );
+    }
   }
 
   async addTask(

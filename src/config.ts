@@ -11,12 +11,30 @@ export interface Config {
   clientName: string;
   clientStateFile: string;
   readOnly: boolean;
+  /** Deadline for each request to the sync server, in milliseconds. */
+  httpTimeoutMs: number;
 }
+
+const DEFAULT_HTTP_TIMEOUT_MS = 30_000;
+/** setTimeout's limit; anything longer would fire immediately. */
+const MAX_HTTP_TIMEOUT_MS = 2 ** 31 - 1;
 
 function required(name: string): string {
   const v = process.env[name];
   if (!v) throw new Error(`Missing required environment variable: ${name}`);
   return v;
+}
+
+function httpTimeoutMs(): number {
+  const raw = process.env.OMNIFOCUS_HTTP_TIMEOUT_MS;
+  if (!raw) return DEFAULT_HTTP_TIMEOUT_MS;
+  const ms = Number(raw);
+  if (!Number.isInteger(ms) || ms < 1 || ms > MAX_HTTP_TIMEOUT_MS) {
+    throw new Error(
+      `OMNIFOCUS_HTTP_TIMEOUT_MS must be a whole number of milliseconds from 1 to ${MAX_HTTP_TIMEOUT_MS}`,
+    );
+  }
+  return ms;
 }
 
 export function loadConfig(): Config {
@@ -45,5 +63,6 @@ export function loadConfig(): Config {
     clientName,
     clientStateFile,
     readOnly,
+    httpTimeoutMs: httpTimeoutMs(),
   };
 }
