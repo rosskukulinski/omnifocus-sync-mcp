@@ -1,0 +1,36 @@
+# Weekly dependency updates. Minor and patch updates share one PR per ecosystem;
+# each major gets its own. The PR limit applies to each ecosystem separately.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      npm-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+    # Majors that need a person. Left on, they would fill the PR limit and block
+    # the grouped PR. An `update-types` rule never holds back security updates.
+    ignore:
+      # Major upgrades deferred until the server has transport tests (#4, #7).
+      - dependency-name: fast-xml-parser
+        update-types: ["version-update:semver-major"]
+      - dependency-name: zod
+        update-types: ["version-update:semver-major"]
+      # Follows the Node versions we support, not the newest Node.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      actions-minor-and-patch:
+        update-types:
+          - minor
+          - patch
